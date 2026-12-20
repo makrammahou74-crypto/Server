@@ -1,1 +1,63 @@
+name: Build Server Tools
 
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check source exists
+        id: chk
+        run: |
+          if [ -f servertools-src.bin ]; then echo "found=true" >> $GITHUB_OUTPUT; else echo "found=false" >> $GITHUB_OUTPUT; fi
+
+      - name: Unzip source
+        if: steps.chk.outputs.found == 'true'
+        run: |
+          cp servertools-src.bin st.zip
+          unzip -o st.zip -d tools
+          ls -la tools
+
+      - uses: actions/setup-java@v4
+        if: steps.chk.outputs.found == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.chk.outputs.found == 'true'
+        with:
+          gradle-version: 9.2.1
+
+      - name: Build all three mods
+        if: steps.chk.outputs.found == 'true'
+        run: |
+          set +e
+          fail=0
+          mkdir -p jars
+          for d in unbreakable zoneguard chestsaver; do
+            echo "=== building $d ==="
+            (cd tools/$d && gradle build --no-daemon > build.log 2>&1)
+            code=$?
+            if [ $code -ne 0 ]; then
+              fail=1
+              grep -E -A3 "error:|What went wrong" tools/$d/build.log | head -40 | while IFS= read -r line; do
+                echo "::error::[$d] $line"
+              done
+            else
+              cp tools/$d/build/libs/*.jar jars/ 2>/dev/null
+              rm -f jars/*-sources.jar
+            fi
+          done
+          ls -la jars
+          exit $fail
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.chk.outputs.found == 'true'
+        with:
+          name: server-tools-jars
+          path: jars/*.jar
