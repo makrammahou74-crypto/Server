@@ -33,28 +33,57 @@ jobs:
         with:
           gradle-version: 9.2.1
 
-      - name: Build all three mods
+      - name: Prepare
         if: steps.chk.outputs.found == 'true'
+        run: mkdir -p jars
+
+      - name: Build unbreakable
+        if: steps.chk.outputs.found == 'true'
+        continue-on-error: true
+        working-directory: tools/unbreakable
         run: |
           set +e
-          fail=0
-          mkdir -p jars
-          for d in unbreakable zoneguard chestsaver; do
-            echo "=== building $d ==="
-            (cd tools/$d && gradle build --no-daemon > build.log 2>&1)
-            code=$?
-            if [ $code -ne 0 ]; then
-              fail=1
-              grep -E -A3 "error:|What went wrong" tools/$d/build.log | head -40 | while IFS= read -r line; do
-                echo "::error::[$d] $line"
-              done
-            else
-              cp tools/$d/build/libs/*.jar jars/ 2>/dev/null
-              rm -f jars/*-sources.jar
-            fi
-          done
-          ls -la jars
-          exit $fail
+          gradle build --no-daemon > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            grep -E "error:" build.log | head -8 | while IFS= read -r line; do echo "::error::[unbreakable] $line"; done
+            grep -E -A2 "error:" build.log | grep -E "symbol:|location:" | head -8 | while IFS= read -r line; do echo "::error::[unbreakable] $line"; done
+            exit 1
+          fi
+          cp build/libs/*.jar ../../jars/
+          rm -f ../../jars/*-sources.jar
+
+      - name: Build zoneguard
+        if: steps.chk.outputs.found == 'true'
+        continue-on-error: true
+        working-directory: tools/zoneguard
+        run: |
+          set +e
+          gradle build --no-daemon > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            grep -E "error:" build.log | head -8 | while IFS= read -r line; do echo "::error::[zoneguard] $line"; done
+            grep -E -A2 "error:" build.log | grep -E "symbol:|location:" | head -8 | while IFS= read -r line; do echo "::error::[zoneguard] $line"; done
+            exit 1
+          fi
+          cp build/libs/*.jar ../../jars/
+          rm -f ../../jars/*-sources.jar
+
+      - name: Build chestsaver
+        if: steps.chk.outputs.found == 'true'
+        continue-on-error: true
+        working-directory: tools/chestsaver
+        run: |
+          set +e
+          gradle build --no-daemon > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            grep -E "error:" build.log | head -8 | while IFS= read -r line; do echo "::error::[chestsaver] $line"; done
+            grep -E -A2 "error:" build.log | grep -E "symbol:|location:" | head -8 | while IFS= read -r line; do echo "::error::[chestsaver] $line"; done
+            exit 1
+          fi
+          cp build/libs/*.jar ../../jars/
+          rm -f ../../jars/*-sources.jar
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.chk.outputs.found == 'true'
